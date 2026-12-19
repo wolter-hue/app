@@ -1,0 +1,292 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, userId, projectId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'description', 'codes', 'customStopwords', 'deletedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'description', 'codes', 'customStopwords', 'deletedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == projectId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.codes is list
+        && data.codes.size() <= 60
+        && (data.codes.size() == 0 || data.codes[0] is map)
+        && data.customStopwords is list
+        && data.customStopwords.size() <= 200
+        && (data.customStopwords.size() == 0 || data.customStopwords[0] is string)
+        && (data.deletedAt == null || data.deletedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTranscript(data, userId, projectId, transcriptId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'projectId', 'title', 'roleOrContext', 'dateLabel', 'content', 'deletedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'title', 'roleOrContext', 'dateLabel', 'content', 'deletedAt', 'archivedAt', 'tagIds', 'createdAt', 'updatedAt'
+        ])
+        && data.id == transcriptId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.roleOrContext is string
+        && data.roleOrContext.size() <= 200
+        && data.dateLabel is string
+        && data.dateLabel.size() <= 60
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 900000
+        && (data.deletedAt == null || data.deletedAt is timestamp)
+        && (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp)
+        && (!('tagIds' in data) || (data.tagIds is list && data.tagIds.size() <= 30 && (data.tagIds.size() == 0 || data.tagIds[0] is string)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCodedSegment(data, userId, projectId, segmentId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'projectId', 'transcriptId', 'codeId', 'startOffset', 'endOffset', 'text', 'memo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'transcriptId', 'codeId', 'startOffset', 'endOffset', 'text', 'memo', 'createdAt', 'updatedAt'
+        ])
+        && data.id == segmentId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && isValidId(data.transcriptId)
+        && isValidId(data.codeId)
+        && data.startOffset is int
+        && data.startOffset >= 0
+        && data.endOffset is int
+        && data.endOffset > data.startOffset
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 25000
+        && data.memo is string
+        && data.memo.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId}/private/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow create: if isOwner(userId)
+        && isValidId(docId)
+        && docId == 'info'
+        && isValidUserPrivateInfo(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(docId)
+        && docId == 'info'
+        && isValidUserPrivateInfo(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(projectId)
+        && isValidProject(incoming(), userId, projectId)
+        && incoming().deletedAt == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(projectId)
+        && isValidProject(incoming(), userId, projectId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Update project details, codebook, or stopwords
+          (
+            existing().deletedAt == null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'codes', 'customStopwords', 'updatedAt'])
+          ) ||
+          // Action 2: Move project to 30-day Trash
+          (
+            existing().deletedAt == null
+            && incoming().deletedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt'])
+          ) ||
+          // Action 3: Restore project from Trash
+          (
+            existing().deletedAt != null
+            && incoming().deletedAt == null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+
+      // Subcollection: Interview Transcripts
+      match /transcripts/{transcriptId} {
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(transcriptId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(transcriptId)
+          && isValidTranscript(incoming(), userId, projectId, transcriptId)
+          && incoming().deletedAt == null
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+          );
+
+        allow update: if isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(transcriptId)
+          && isValidTranscript(incoming(), userId, projectId, transcriptId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Edit transcript metadata or text
+            (
+              existing().deletedAt == null
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'roleOrContext', 'dateLabel', 'content', 'updatedAt'])
+            ) ||
+            // Action 2: Move transcript to 30-day Trash
+            (
+              existing().deletedAt == null
+              && incoming().deletedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt'])
+            ) ||
+            // Action 3: Restore transcript from Trash
+            (
+              existing().deletedAt != null
+              && incoming().deletedAt == null
+              && incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt'])
+            ) ||
+            // Action 4: Archive or unarchive transcript
+            (
+              existing().deletedAt == null
+              && (!('archivedAt' in incoming()) || incoming().archivedAt == null || incoming().archivedAt == request.time)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['archivedAt', 'updatedAt'])
+            ) ||
+            // Action 5: Update assigned tags/labels on transcript
+            (
+              existing().deletedAt == null
+              && incoming().diff(existing()).affectedKeys().hasOnly(['tagIds', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(transcriptId);
+      }
+
+      // Subcollection: Coded Segments
+      match /segments/{segmentId} {
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(segmentId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(segmentId)
+          && isValidCodedSegment(incoming(), userId, projectId, segmentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+          )
+          && (
+            exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)/transcripts/$(incoming().transcriptId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)/transcripts/$(incoming().transcriptId))
+          );
+
+        allow update: if isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(segmentId)
+          && isValidCodedSegment(incoming(), userId, projectId, segmentId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().transcriptId == existing().transcriptId
+          && incoming().codeId == existing().codeId
+          && incoming().text == existing().text
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memo', 'startOffset', 'endOffset', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(segmentId);
+      }
+    }
+  }
+}

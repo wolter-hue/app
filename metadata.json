@@ -1,0 +1,6 @@
+{
+  "name": "NalarKual",
+  "description": "Aplikasi pengolahan data kualitatif dan analisis transkrip wawancara dengan codebook interaktif, pengelompokan tema, analisis frekuensi kata, serta ekspor CSV dan PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

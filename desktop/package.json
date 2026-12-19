@@ -1,0 +1,51 @@
+{
+  "name": "nalarkual-desktop",
+  "version": "1.0.0",
+  "description": "Aplikasi Desktop NalarKual untuk pengolahan data kualitatif dan analisis transkrip wawancara.",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "id.nalarkual.desktop",
+    "productName": "NalarKual",
+    "copyright": "NalarKual",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "www/**/*",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NalarKual"
+    },
+    "portable": {
+      "artifactName": "NalarKual-Portable.exe"
+    }
+  }
+}

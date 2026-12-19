@@ -1,0 +1,51 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Copy built app into desktop bundle
+        shell: pwsh
+        run: |
+          if (Test-Path desktop/www) { Remove-Item -Recurse -Force desktop/www }
+          Copy-Item -Recurse dist desktop/www
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Build Windows installers (.exe)
+        working-directory: desktop
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload NalarKual Windows EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: NalarKual-Windows-EXE
+          path: |
+            desktop/release/*.exe
+          retention-days: 30
